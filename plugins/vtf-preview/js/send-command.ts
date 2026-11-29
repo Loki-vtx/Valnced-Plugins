@@ -1,4 +1,4 @@
-// Registers the /send-as-vtf command. Pick a picture in the command, and the plugin sends it as VTF.
+// Registers the /send-as-vtf command. The user picks a picture in the command, and the plugin sends it as VTF.
 // Debug mode: each step posts a short local message in the channel, so the failing step is visible.
 import { Stores } from '@valenced/discord/flux'
 import { messageUtil } from './commands/modules'
@@ -10,10 +10,7 @@ import type { Attachment } from './types'
 
 type Cleanup = (...fns: Array<() => unknown>) => unknown
 
-/**
- * Posts a local debug message in the channel. The commands module exposes `sendBotMessage` (its filter key),
- * and the registration code calls `sendMessage`, so both are tried. Falls back to the console.
- */
+/** Posts a local debug message in the channel, and logs it. Tries both message methods of the commands module. */
 function say(channelId: string | undefined, content: string): void {
 	const text = `[vtf-viewer] ${content}`
 	console.log(text)
@@ -22,11 +19,7 @@ function say(channelId: string | undefined, content: string): void {
 	try {
 		util.sendBotMessage?.(channelId, text)
 	} catch {
-		try {
-			util.sendBotMessage?.(channelId, { content: text })
-		} catch {
-			// Fall through to sendMessage below.
-		}
+		// Try the next method.
 	}
 	try {
 		util.sendMessage?.(channelId, { content: text })
@@ -35,29 +28,46 @@ function say(channelId: string | undefined, content: string): void {
 	}
 }
 
-/** Debug: lists the stores whose names suggest uploads, with their method names, so the picture can be found. */
-function probeStores(channelId: string | undefined): void {
-	const all = Stores as unknown as Record<string, unknown>
-	const names = Object.keys(all).filter(n => /upload|attach|draft/i.test(n)).slice(0, 8)
-	if (names.length === 0) {
-		say(channelId, 'probe: no upload-like store found')
-		return
+/** The pictures waiting to be sent in this channel, from Discord's upload store. */
+function pendingUploads(channelId: string): any[] {
+	const store = (Stores as unknown as Record<string, any>).UploadAttachmentStore
+	if (!store) return []
+	try {
+		const list = store.getUploads?.(channelId, 0)
+		if (Array.isArray(list)) return list
+	} catch {
+		// Try the next lookup.
 	}
-	for (const name of names) {
-		const store = all[name] as object | undefined
-		if (!store) continue
-		const proto = Object.getPrototypeOf(store) as object | null
-		const methods = proto ? Object.getOwnPropertyNames(proto).filter(k => k !== 'constructor').slice(0, 15) : []
-		say(channelId, `probe: ${name} -> ${methods.join(',') || Object.keys(store).slice(0, 10).join(',')}`)
+	try {
+		const first = store.getFirstUpload?.(channelId, 0)
+		if (first) return [first]
+	} catch {
+		// Nothing found.
 	}
+	return []
 }
 
-/** The picture the user picked, as a download link. Returns null if the argument has no usable link. */
-function pictureFrom(arg: Argument | undefined): Attachment | null {
-	const value = arg?.value
-	if (typeof value !== 'string' || !/^https?:\/\//.test(value)) return null
-	const name = decodeURIComponent(value.split('?')[0]!.split('/').pop() || 'image.png')
-	return { id: name, filename: name, url: value }
+/** Finds a download link (file:, http(s): or content:) inside an upload object, looking a few levels deep. */
+function findLink(value: unknown, depth = 0): string | null {
+	if (typeof value === 'string') return /^(file|https?|content):/.test(value) ? value : null
+	if (!value || typeof value !== 'object' || depth > 3) return null
+	for (const v of Object.values(value as Record<string, unknown>)) {
+		const found = findLink(v, depth + 1)
+		if (found) return found
+	}
+	return null
+}
+
+/** The picture the argument points to. The argument is a number: the position in the pending uploads. */
+function pictureFor(channelId: string, arg: Argument | undefined): Attachment | null {
+	const uploads = pendingUploads(channelId)
+	const index = Number(arg?.value ?? 0)
+	const upload = uploads[index] ?? uploads[0]
+	if (!upload) return null
+	const link = findLink(upload)
+	if (!link) return null
+	const name = String(upload.filename ?? upload.item?.filename ?? 'image.png')
+	return { id: name, filename: name, url: link }
 }
 
 export function installSendCommand(cleanup: Cleanup): void {
@@ -78,14 +88,21 @@ export function installSendCommand(cleanup: Cleanup): void {
 			],
 			execute: async (args: Argument[], ctx: { channel?: { id?: string } }) => {
 				const channelId = ctx?.channel?.id
-				say(channelId, `step 1: command ran. args=${JSON.stringify(args)}`)
-
 				try {
 					const arg = args.find(a => a.name === 'image')
-					const picture = pictureFrom(arg)
+					const uploads = channelId ? pendingUploads(channelId) : []
+					say(channelId, `step 1: ${uploads.length} pending upload(s), argument value=${JSON.stringify(arg?.value)}`)
+
+					const first = uploads[0]
+					if (first) {
+						const keys = Object.keys(first).join(',')
+						const itemKeys = first.item && typeof first.item === 'object' ? Object.keys(first.item).join(',') : '-'
+						say(channelId, `step 1b: upload keys=${keys} | item keys=${itemKeys}`)
+					}
+
+					const picture = channelId ? pictureFor(channelId, arg) : null
 					if (!channelId || !picture) {
-						say(channelId, `step 2: no usable link. argument=${JSON.stringify(arg)} channel=${channelId}`)
-						probeStores(channelId)
+						say(channelId, 'step 2: no usable link in the upload')
 						return undefined
 					}
 
