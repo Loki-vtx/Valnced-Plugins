@@ -1,4 +1,6 @@
 // Registers the /send-as-vtf command. Pick a picture in the command, and the plugin sends it as VTF.
+// Debug mode: each step posts a short local message in the channel, so the failing step is visible.
+import { messageUtil } from './commands/modules'
 import { patchCommands, registerCommand, unpatchCommands } from './commands/commands'
 import { ApplicationCommandOptionType } from './commands/types'
 import type { Argument } from './commands/types'
@@ -6,6 +8,15 @@ import { sendAsVtf } from './send'
 import type { Attachment } from './types'
 
 type Cleanup = (...fns: Array<() => unknown>) => unknown
+
+/** Posts a local debug message in the channel. */
+function say(channelId: string | undefined, content: string): void {
+	try {
+		if (channelId) messageUtil?.sendMessage?.(channelId, { content: `[vtf-viewer] ${content}` })
+	} catch {
+		// Nothing else to do if the message cannot be posted.
+	}
+}
 
 /** The picture the user picked, as a download link. Returns null if the argument has no usable link. */
 function pictureFrom(arg: Argument | undefined): Attachment | null {
@@ -32,21 +43,22 @@ export function installSendCommand(cleanup: Cleanup): void {
 				},
 			],
 			execute: async (args: Argument[], ctx: { channel?: { id?: string } }) => {
-				const arg = args.find(a => a.name === 'image')
-				const channelId = ctx.channel?.id
-				const picture = pictureFrom(arg)
-
-				if (!channelId || !picture) {
-					// Debug output: shows the argument's shape, so the next version can read the picture.
-					return {
-						content: `[vtf-viewer] debug: no usable picture. argument=${JSON.stringify(arg)} channel=${channelId}`,
-					}
-				}
+				const channelId = ctx?.channel?.id
+				say(channelId, `step 1: command ran. args=${JSON.stringify(args)}`)
 
 				try {
+					const arg = args.find(a => a.name === 'image')
+					const picture = pictureFrom(arg)
+					if (!channelId || !picture) {
+						say(channelId, `step 2: no usable link. argument=${JSON.stringify(arg)} channel=${channelId}`)
+						return undefined
+					}
+
+					say(channelId, `step 2: converting ${picture.url.slice(0, 80)}`)
 					await sendAsVtf(channelId, [picture])
+					say(channelId, 'step 3: sent')
 				} catch (error) {
-					return { content: `[vtf-viewer] send failed: ${String((error as Error)?.message ?? error)}` }
+					say(channelId, `failed: ${String((error as Error)?.message ?? error)}`)
 				}
 				return undefined
 			},
