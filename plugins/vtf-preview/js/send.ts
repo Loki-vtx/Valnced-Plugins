@@ -1,6 +1,7 @@
 import { lookupModule } from '@valenced/modules/finders'
 import { withProps } from '@valenced/modules/finders/filters'
 import { SEND_MAX_DIMENSION, TAG } from './constants'
+import { downloadBytes } from './download'
 import { imageToVtf } from './to-vtf'
 import type { Attachment } from './types'
 
@@ -28,9 +29,7 @@ export async function sendAsVtf(channelId: string, sources: Attachment[]): Promi
 
 	const files: Array<{ name: string; bytes: Uint8Array }> = []
 	for (const source of sources) {
-		const res = await fetch(source.url)
-		if (!res.ok) throw new Error(`download failed (HTTP ${res.status})`)
-		const bytes = imageToVtf(new Uint8Array(await res.arrayBuffer()), SEND_MAX_DIMENSION)
+		const bytes = imageToVtf(await downloadBytes(source.url), SEND_MAX_DIMENSION)
 		files.push({ name: source.filename.replace(/\.[^.]+$/, '') + '.vtf', bytes })
 	}
 
