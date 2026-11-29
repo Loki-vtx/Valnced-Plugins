@@ -9,12 +9,28 @@ import type { Attachment } from './types'
 
 type Cleanup = (...fns: Array<() => unknown>) => unknown
 
-/** Posts a local debug message in the channel. */
+/**
+ * Posts a local debug message in the channel. The commands module exposes `sendBotMessage` (its filter key),
+ * and the registration code calls `sendMessage`, so both are tried. Falls back to the console.
+ */
 function say(channelId: string | undefined, content: string): void {
+	const text = `[vtf-viewer] ${content}`
+	console.log(text)
+	if (!channelId || !messageUtil) return
+	const util = messageUtil as unknown as Record<string, ((...a: unknown[]) => unknown) | undefined>
 	try {
-		if (channelId) messageUtil?.sendMessage?.(channelId, { content: `[vtf-viewer] ${content}` })
+		util.sendBotMessage?.(channelId, text)
 	} catch {
-		// Nothing else to do if the message cannot be posted.
+		try {
+			util.sendBotMessage?.(channelId, { content: text })
+		} catch {
+			// Fall through to sendMessage below.
+		}
+	}
+	try {
+		util.sendMessage?.(channelId, { content: text })
+	} catch {
+		// Nothing else to do.
 	}
 }
 
