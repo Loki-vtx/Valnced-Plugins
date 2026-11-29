@@ -179,7 +179,7 @@
       "author": "Loki-vtx",
       "icon": "ImageIcon",
       "channels": {
-        "latest": "0.3.2"
+        "latest": "0.3.3"
       },
       "versions": {
         "0.1.0": {
@@ -238,6 +238,19 @@
           "url": "https://loki-vtx.github.io/Valnced-Plugins/pool/dev.loki-vtx.vtf-preview@0.3.2.zip",
           "sha256": "94f8be527bfde39267c19845a05a41dc0f85f887cf302d900dfa4d2f9cc023ee",
           "size": 10732,
+          "dependencies": {
+            "valenced.api": {
+              "version": ">=1 <2"
+            },
+            "discord": {
+              "version": "*"
+            }
+          }
+        },
+        "0.3.3": {
+          "url": "https://loki-vtx.github.io/Valnced-Plugins/pool/dev.loki-vtx.vtf-preview@0.3.3.zip",
+          "sha256": "c0a4b6b1db01a86ea9e7d494ea157da7eaeac027dbeee93b42c59587b48e2f7e",
+          "size": 10659,
           "dependencies": {
             "valenced.api": {
               "version": ">=1 <2"
