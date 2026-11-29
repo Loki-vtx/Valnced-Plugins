@@ -28,23 +28,26 @@ function say(channelId: string | undefined, content: string): void {
 	}
 }
 
-/** The pictures waiting to be sent in this channel, from Discord's upload store. */
+/**
+ * The pictures waiting to be sent in this channel, from Discord's upload store.
+ * Discord keeps uploads under different draft types (normal message, slash command, ...), so each type is tried.
+ */
 function pendingUploads(channelId: string): any[] {
 	const store = (Stores as unknown as Record<string, any>).UploadAttachmentStore
 	if (!store) return []
-	try {
-		const list = store.getUploads?.(channelId, 0)
-		if (Array.isArray(list)) return list
-	} catch {
-		// Try the next lookup.
+	const found: any[] = []
+	for (const draftType of [0, 1, 2, 3, 4, 5]) {
+		try {
+			const list = store.getUploads?.(channelId, draftType)
+			if (Array.isArray(list) && list.length > 0) found.push({ draftType, list })
+		} catch {
+			// This draft type is not valid for the store.
+		}
 	}
-	try {
-		const first = store.getFirstUpload?.(channelId, 0)
-		if (first) return [first]
-	} catch {
-		// Nothing found.
-	}
-	return []
+	if (found.length === 0) return []
+	// Debug: show how many uploads each draft type has.
+	say(channelId, `drafts: ${found.map(f => `${f.draftType}=${f.list.length}`).join(' ')}`)
+	return found[0]!.list
 }
 
 /** Finds a download link (file:, http(s): or content:) inside an upload object, looking a few levels deep. */
@@ -91,6 +94,7 @@ export function installSendCommand(cleanup: Cleanup): void {
 				try {
 					const arg = args.find(a => a.name === 'image')
 					const uploads = channelId ? pendingUploads(channelId) : []
+					if (uploads.length === 0) say(channelId, 'drafts: none has uploads (probed types 0-5)')
 					say(channelId, `step 1: ${uploads.length} pending upload(s), argument value=${JSON.stringify(arg?.value)}`)
 
 					const first = uploads[0]
