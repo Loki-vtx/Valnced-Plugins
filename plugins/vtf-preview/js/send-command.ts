@@ -1,5 +1,6 @@
 // Registers the /send-as-vtf command. Pick a picture in the command, and the plugin sends it as VTF.
 // Debug mode: each step posts a short local message in the channel, so the failing step is visible.
+import { Stores } from '@valenced/discord/flux'
 import { messageUtil } from './commands/modules'
 import { patchCommands, registerCommand, unpatchCommands } from './commands/commands'
 import { ApplicationCommandOptionType } from './commands/types'
@@ -31,6 +32,23 @@ function say(channelId: string | undefined, content: string): void {
 		util.sendMessage?.(channelId, { content: text })
 	} catch {
 		// Nothing else to do.
+	}
+}
+
+/** Debug: lists the stores whose names suggest uploads, with their method names, so the picture can be found. */
+function probeStores(channelId: string | undefined): void {
+	const all = Stores as unknown as Record<string, unknown>
+	const names = Object.keys(all).filter(n => /upload|attach|draft/i.test(n)).slice(0, 8)
+	if (names.length === 0) {
+		say(channelId, 'probe: no upload-like store found')
+		return
+	}
+	for (const name of names) {
+		const store = all[name] as object | undefined
+		if (!store) continue
+		const proto = Object.getPrototypeOf(store) as object | null
+		const methods = proto ? Object.getOwnPropertyNames(proto).filter(k => k !== 'constructor').slice(0, 15) : []
+		say(channelId, `probe: ${name} -> ${methods.join(',') || Object.keys(store).slice(0, 10).join(',')}`)
 	}
 }
 
@@ -67,6 +85,7 @@ export function installSendCommand(cleanup: Cleanup): void {
 					const picture = pictureFrom(arg)
 					if (!channelId || !picture) {
 						say(channelId, `step 2: no usable link. argument=${JSON.stringify(arg)} channel=${channelId}`)
+						probeStores(channelId)
 						return undefined
 					}
 
